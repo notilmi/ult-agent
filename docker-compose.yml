@@ -5,8 +5,8 @@ services:
       context: ./agent
       dockerfile: Dockerfile
     env_file:
-      - path: ./agent/.env
-        required: true
+      - path: ./.env
+        required: false
     ports:
       - "2024:2024"
     healthcheck:
@@ -27,7 +27,7 @@ services:
         NEXT_PUBLIC_ASSISTANT_ID: ${NEXT_PUBLIC_ASSISTANT_ID:-ult_agent}
         NEXT_PUBLIC_AUTH_SCHEME: ${NEXT_PUBLIC_AUTH_SCHEME:-}
     env_file:
-      - path: ./client-demo/.env
+      - path: ./.env
         required: false
     environment:
       LANGGRAPH_API_URL: http://agent:2024
