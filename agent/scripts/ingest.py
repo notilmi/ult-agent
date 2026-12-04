@@ -9,6 +9,7 @@ import argparse
 import os
 import re
 import sys
+import time
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
@@ -24,8 +25,8 @@ if str(AGENT_DIR) not in sys.path:
     sys.path.insert(0, str(AGENT_DIR))
 
 from src.config import GEMINI_API_KEY, EMBEDDING_MODEL, NEON_DATABASE_URL
-from src.db.client import execute_init_sql
-from src.db.vectorstore import get_vectorstore
+from src.db.client import execute_init_sql, get_raw_psycopg_url
+from src.db.vectorstore import COLLECTION_NAME, get_vectorstore
 
 def sanitize_metadata(meta: Dict[str, Any]) -> Dict[str, Any]:
     """Converts non-JSON serializable objects (date, datetime) into strings for pgvector JSONB."""
@@ -136,6 +137,36 @@ def parse_pdf_file(file_path: Path, category: str = "general") -> List[Document]
 
     return documents
 
+def clear_vectorstore_collection() -> int:
+    """Deletes all existing embeddings for COLLECTION_NAME in NeonDB without touching other tables."""
+    import psycopg
+
+    url = get_raw_psycopg_url()
+    if not url:
+        print("[ERROR] NEON_DATABASE_URL is not set.")
+        return 0
+
+    try:
+        with psycopg.connect(url) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    DELETE FROM langchain_pg_embedding
+                    WHERE collection_id IN (
+                        SELECT uuid FROM langchain_pg_collection WHERE name = %s
+                    )
+                    """,
+                    (COLLECTION_NAME,),
+                )
+                deleted = cur.rowcount or 0
+            conn.commit()
+        print(f"[INFO] Deleted {deleted} existing chunk(s) from collection '{COLLECTION_NAME}'.")
+        return deleted
+    except Exception as e:
+        print(f"[ERROR] Failed to clear collection '{COLLECTION_NAME}': {e}")
+        return 0
+
+
 def ingest_path(target_path: Path, category: str = "general") -> int:
     """Ingests files from target path (file or directory) into NeonDB vector store."""
     if not target_path.exists():
@@ -171,21 +202,43 @@ def ingest_path(target_path: Path, category: str = "general") -> int:
         return 0
 
     print(f"[INFO] Ingesting {len(all_docs)} total chunks into NeonDB collection via {EMBEDDING_MODEL}...")
+    batch_size = 80
+    total_ingested = 0
+    total_batches = (len(all_docs) + batch_size - 1) // batch_size
+
     try:
-        vectorstore.add_documents(all_docs)
-        print(f"[SUCCESS] Successfully ingested {len(all_docs)} chunks into NeonDB vector database!")
-        return len(all_docs)
+        for batch_idx in range(total_batches):
+            start = batch_idx * batch_size
+            batch = all_docs[start : start + batch_size]
+            for attempt in range(1, 5):
+                try:
+                    vectorstore.add_documents(batch)
+                    total_ingested += len(batch)
+                    print(f"  - Batch {batch_idx + 1}/{total_batches}: ingested {len(batch)} chunks ({total_ingested}/{len(all_docs)})")
+                    break
+                except Exception as e:
+                    if ("429" in str(e) or "RESOURCE_EXHAUSTED" in str(e)) and attempt < 4:
+                        wait_s = 65
+                        print(f"  [WARN] Rate limit hit on batch {batch_idx + 1} (attempt {attempt}/4). Waiting {wait_s}s...")
+                        time.sleep(wait_s)
+                    else:
+                        raise
+            if batch_idx < total_batches - 1:
+                time.sleep(62)
+
+        print(f"[SUCCESS] Successfully ingested {total_ingested} chunks into NeonDB vector database!")
+        return total_ingested
     except Exception as e:
         print(f"[ERROR] Ingestion failed: {e}")
-        return 0
+        return total_ingested
 
 def main():
     parser = argparse.ArgumentParser(description="Ingest Markdown and PDF documents into NeonDB pgvector.")
     parser.add_argument(
         "--path",
         type=str,
-        default=str(AGENT_DIR / "data"),
-        help="Path to file or directory to ingest (default: agent/data)",
+        default=str(AGENT_DIR / "data" / "markdown" / "actual"),
+        help="Path to file or directory to ingest (default: agent/data/markdown/actual)",
     )
     parser.add_argument(
         "--category",
@@ -197,6 +250,11 @@ def main():
         "--init-db",
         action="store_true",
         help="Execute init_db.sql first to ensure tables exist in NeonDB",
+    )
+    parser.add_argument(
+        "--clear",
+        action="store_true",
+        help="Delete existing embeddings in the NeonDB vectorstore collection before ingesting",
     )
 
     args = parser.parse_args()
@@ -217,6 +275,10 @@ def main():
     if args.init_db:
         print("[INFO] Initializing NeonDB schema...")
         execute_init_sql()
+
+    if args.clear:
+        print(f"[INFO] Clearing old embeddings in NeonDB collection '{COLLECTION_NAME}'...")
+        clear_vectorstore_collection()
 
     target = Path(args.path)
     count = ingest_path(target, category=args.category)

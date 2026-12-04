@@ -1,0 +1,41 @@
+services:
+  agent:
+    image: ghcr.io/notilmi/ult-agent-agent:latest
+    build:
+      context: ./agent
+      dockerfile: Dockerfile
+    env_file:
+      - path: ./agent/.env
+        required: true
+    ports:
+      - "2024:2024"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:2024/ok')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    restart: unless-stopped
+
+  client-demo:
+    image: ghcr.io/notilmi/ult-agent-client-demo:latest
+    build:
+      context: ./client-demo
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:3000/api}
+        NEXT_PUBLIC_ASSISTANT_ID: ${NEXT_PUBLIC_ASSISTANT_ID:-ult_agent}
+        NEXT_PUBLIC_AUTH_SCHEME: ${NEXT_PUBLIC_AUTH_SCHEME:-}
+    env_file:
+      - path: ./client-demo/.env
+        required: false
+    environment:
+      LANGGRAPH_API_URL: http://agent:2024
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:3000/api}
+      NEXT_PUBLIC_ASSISTANT_ID: ${NEXT_PUBLIC_ASSISTANT_ID:-ult_agent}
+    ports:
+      - "3000:3000"
+    depends_on:
+      agent:
+        condition: service_healthy
+    restart: unless-stopped

@@ -5,6 +5,7 @@
       <sourceFolder url="file://$MODULE_DIR$/agent/src" isTestSource="false" />
       <excludeFolder url="file://$MODULE_DIR$/agent/.venv" />
     </content>
+    <orderEntry type="jdk" jdkName="~\Documents\Workspace\ulp-helper\agent\.venv" jdkType="Python SDK" />
     <orderEntry type="sourceFolder" forTests="false" />
   </component>
 </module>
