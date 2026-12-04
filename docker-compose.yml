@@ -1,6 +1,6 @@
 services:
   agent:
-    image: ghcr.io/notilmi/ult-agent-agent:latest
+    image: ghcr.io/notilmi/ult-agent/agent:latest
     build:
       context: ./agent
       dockerfile: Dockerfile
@@ -18,7 +18,7 @@ services:
     restart: unless-stopped
 
   client-demo:
-    image: ghcr.io/notilmi/ult-agent-client-demo:latest
+    image: ghcr.io/notilmi/ult-agent/client-demo:latest
     build:
       context: ./client-demo
       dockerfile: Dockerfile
