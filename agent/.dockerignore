@@ -1,0 +1,15 @@
+.venv
+.git
+.env
+.env.*
+!.env.example
+.langgraph_api
+.pytest_cache
+.idea
+__pycache__
+*.pyc
+*.pyo
+tests
+docs
+data
+scripts
